@@ -114,6 +114,16 @@
     .status{border-color:#345b50;background:#142d2b;color:#8ce0b0}
     .status.has{border-color:#75523c;background:#30251f;color:#ffca8b}
     .status.wait{border-color:#554466;background:#282139;color:#cbb0df}
+    .status.error{border-color:#754354;background:#321e2b;color:#ffadbb}
+    .section-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+    .refresh-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:0 12px;border:1px solid #465271;border-radius:12px;background:#1b2540;color:#e4e4f2;font:inherit;font-size:11px;font-weight:800;cursor:pointer;transition:background .18s,border-color .18s,transform .18s}
+    .refresh-button:hover:not(:disabled){border-color:#a88ec9;background:#282744;transform:translateY(-1px)}
+    .refresh-button:active:not(:disabled){transform:scale(.98)}
+    .refresh-button:disabled{cursor:wait;opacity:.72}
+    .refresh-icon{display:inline-block;font-size:16px;line-height:1}
+    .refresh-button[aria-busy="true"] .refresh-icon{animation:refresh-spin .8s linear infinite}
+    @keyframes refresh-spin{to{transform:rotate(360deg)}}
+    :where(button):focus-visible{outline:3px solid #f0a4c5;outline-offset:3px}
     .panel{overflow:hidden;border-radius:24px;background:linear-gradient(145deg,#121d32,#1b2038 68%,#241d35)}
     .panel-inner{padding:0}
     .schedule-world{display:flex;flex-direction:column;min-width:0}
@@ -283,7 +293,7 @@
     </section>
 
     <section>
-      <div class="section-head"><div><div class="section-kicker">ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ</div><h2>Замены расписания</h2></div><div class="status wait" id="statusBadge">Ожидаем данные</div></div>
+      <div class="section-head"><div><div class="section-kicker">ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ</div><h2>Замены расписания</h2></div><div class="section-actions"><div class="status wait" id="statusBadge" role="status" aria-live="polite">Ожидаем данные</div><button class="refresh-button" id="refreshData" type="button"><span class="refresh-icon" aria-hidden="true">↻</span><span id="refreshLabel">Обновить</span></button></div></div>
       <div class="panel"><div class="panel-inner" id="scheduleContent"><div class="empty"><div class="empty-symbol">♡</div><h3>Загружаем расписание</h3><p>Как только облачный монитор прочитает документ, здесь появятся замены или сообщение, что их нет.</p></div></div></div>
     </section>
 
@@ -487,22 +497,59 @@
     }
     host.innerHTML=content;
   }
-  async function loadData(){try{const response=await fetch(`${DATA_URL}?t=${Date.now()}`,{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);renderData(await response.json());$('connectionLabel').textContent='Данные загружены';}catch(error){$('connectionLabel').textContent='Нет связи с данными';$('statusNote').textContent='Не удалось обновить файл расписания';}}
+  let loadingData=false;
+  async function loadData(){
+    if(loadingData)return;
+    loadingData=true;
+    const button=$('refreshData');
+    button.disabled=true;button.setAttribute('aria-busy','true');$('refreshLabel').textContent='Обновляем…';
+    try{
+      const response=await fetch(`${DATA_URL}?t=${Date.now()}`,{cache:'no-store'});
+      if(!response.ok)throw new Error('HTTP '+response.status);
+      const data=await response.json();
+      if(!data||typeof data!=='object'||Array.isArray(data))throw new Error('Invalid schedule data');
+      renderData(data);$('connectionLabel').textContent='Данные загружены';
+    }catch(error){
+      $('connectionLabel').textContent='Нет связи с данными';$('statusNote').textContent='Не удалось обновить расписание';
+      if($('statusValue').textContent==='Загрузка…')$('statusValue').textContent='Недоступно';
+      const badge=$('statusBadge');badge.className='status error';badge.textContent='Ошибка загрузки';
+      if($('scheduleContent').querySelector('.empty h3')?.textContent==='Загружаем расписание'){
+        $('scheduleContent').innerHTML='<div class="empty"><h3>Не удалось загрузить расписание</h3><p>Проверь подключение и нажми «Обновить» ещё раз.</p></div>';
+      }
+    }finally{
+      loadingData=false;button.disabled=false;button.removeAttribute('aria-busy');$('refreshLabel').textContent='Обновить';
+    }
+  }
   function makeHearts(count=22){const symbols=['♥','♡','❤','💕'];for(let i=0;i<count;i++){const item=document.createElement('span');item.className='confetti';item.textContent=symbols[Math.floor(Math.random()*symbols.length)];item.style.left=(Math.random()*100)+'vw';item.style.fontSize=(14+Math.random()*20)+'px';item.style.color=['#e58cae','#cc8eb4','#f0afc8','#b783aa'][Math.floor(Math.random()*4)];item.style.setProperty('--dur',(2.4+Math.random()*2.5)+'s');item.style.setProperty('--drift',((Math.random()-.5)*150)+'px');item.style.setProperty('--spin',((Math.random()-.5)*600)+'deg');document.body.appendChild(item);setTimeout(()=>item.remove(),5200);}}
   function backgroundHearts(){const root=$('heartsBg');for(let i=0;i<14;i++){const h=document.createElement('span');h.className='bg-heart';h.textContent=i%2?'♡':'♥';h.style.left=(Math.random()*100)+'%';h.style.fontSize=(12+Math.random()*17)+'px';h.style.animationDuration=(15+Math.random()*17)+'s';h.style.animationDelay=(-Math.random()*25)+'s';root.appendChild(h);}}
   let slideIndex=0;
-  function drawDots(){const root=$('storyDots');root.innerHTML='';storySlides.forEach((s,i)=>{const b=document.createElement('button');b.className='dot-page'+(i===slideIndex?' active':'');b.setAttribute('aria-label',`Страница ${i+1}`);b.addEventListener('click',()=>showSlide(i));root.appendChild(b);});}
-  function showSlide(index){slideIndex=Math.max(0,Math.min(storySlides.length-1,index));const slide=storySlides[slideIndex];$('storyCount').textContent=`СТРАНИЦА ${slideIndex+1} ИЗ ${storySlides.length}`;$('storyTitle').textContent=slide.title;$('storyText').textContent=slide.text;
-    const photo=$('photoSlide');
+  function drawDots(){const root=$('storyDots');root.innerHTML='';storySlides.forEach((s,i)=>{const b=document.createElement('button');b.className='dot-page'+(i===slideIndex?' active':'');b.type='button';b.setAttribute('aria-label',`Страница ${i+1}`);if(i===slideIndex)b.setAttribute('aria-current','step');b.addEventListener('click',()=>showSlide(i));root.appendChild(b);});}
+  function showSlide(index){
+    slideIndex=Math.max(0,Math.min(storySlides.length-1,index));
+    const slide=storySlides[slideIndex],photo=$('photoSlide');
     if(slide.image){photo.innerHTML=`<div class="photo-frame"><img id="storyImage" src="${slide.image}" alt="${esc(slide.alt)}"></div><div class="story-count" id="storyCount">СТРАНИЦА ${slideIndex+1} ИЗ ${storySlides.length}</div><h2 class="story-title" id="storyTitle">${esc(slide.title)}</h2><p class="story-text" id="storyText">${esc(slide.text)}</p>`;}
     else{photo.innerHTML=`<div class="final-note"><div class="final-heart">♥ ♡ ♥</div><h2 class="story-title">${esc(slide.title)}</h2><p>${esc(slide.text)}</p><div class="final-heart">♡ ♥ ♡</div></div><div class="story-count" id="storyCount">ПОСЛЕДНЯЯ СТРАНИЦА · ${slideIndex+1}/${storySlides.length}</div>`;}
-    $('prevSlide').disabled=slideIndex===0;$('prevSlide').style.opacity=slideIndex===0?'.45':'1';$('nextSlide').textContent=slideIndex===storySlides.length-1?'Сначала ↻':'Дальше →';drawDots();$('storyBody').scrollTop=0;makeHearts(slideIndex===storySlides.length-1?38:12);
+    $('prevSlide').disabled=slideIndex===0;$('nextSlide').textContent=slideIndex===storySlides.length-1?'Сначала ↻':'Дальше →';
+    drawDots();$('storyBody').scrollTop=0;makeHearts(slideIndex===storySlides.length-1?18:8);
   }
-  function openStory(){slideIndex=0;showSlide(0);$('storyModal').classList.add('open');document.body.style.overflow='hidden';}
-  function closeStory(){ $('storyModal').classList.remove('open');document.body.style.overflow=''; }
-  $('openStory').addEventListener('click',openStory);$('closeStory').addEventListener('click',closeStory);$('prevSlide').addEventListener('click',()=>showSlide(slideIndex-1));$('nextSlide').addEventListener('click',()=>showSlide(slideIndex===storySlides.length-1?0:slideIndex+1));$('storyModal').addEventListener('click',e=>{if(e.target===$('storyModal'))closeStory();});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeStory();if($('storyModal').classList.contains('open')&&e.key==='ArrowRight')showSlide(slideIndex+1);if($('storyModal').classList.contains('open')&&e.key==='ArrowLeft')showSlide(slideIndex-1);});
+  let storyOpener=null;
+  function openStory(){storyOpener=document.activeElement;slideIndex=0;showSlide(0);$('storyModal').classList.add('open');document.body.style.overflow='hidden';$('closeStory').focus();}
+  function closeStory(){ $('storyModal').classList.remove('open');document.body.style.overflow='';storyOpener?.focus(); }
+  $('openStory').addEventListener('click',openStory);$('closeStory').addEventListener('click',closeStory);$('refreshData').addEventListener('click',loadData);$('prevSlide').addEventListener('click',()=>showSlide(slideIndex-1));$('nextSlide').addEventListener('click',()=>showSlide(slideIndex===storySlides.length-1?0:slideIndex+1));$('storyModal').addEventListener('click',e=>{if(e.target===$('storyModal'))closeStory();});document.addEventListener('keydown',e=>{
+    if(!$('storyModal').classList.contains('open'))return;
+    if(e.key==='Escape'){closeStory();return;}
+    if(e.key==='ArrowRight'){showSlide(slideIndex+1);return;}
+    if(e.key==='ArrowLeft'){showSlide(slideIndex-1);return;}
+    if(e.key==='Tab'){
+      const items=Array.from($('storyModal').querySelectorAll('button:not(:disabled)'));
+      const first=items[0],last=items[items.length-1];
+      if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+      else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+    }
+  });
   let touchStartX=null;$('storyBody').addEventListener('touchstart',e=>{touchStartX=e.changedTouches[0].screenX;},{passive:true});$('storyBody').addEventListener('touchend',e=>{if(touchStartX===null)return;const diff=e.changedTouches[0].screenX-touchStartX;if(Math.abs(diff)>55)showSlide(slideIndex+(diff<0?1:-1));touchStartX=null;},{passive:true});
   backgroundHearts();loadData();setInterval(loadData,60000);
 </script>
 </body>
 </html>
+
